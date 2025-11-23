@@ -10,6 +10,7 @@ use App\Contexts\LearningPaths\Http\Controllers\Api\ShowPathController;
 use App\Contexts\LearningPaths\Http\Controllers\Api\StorePathController;
 use App\Contexts\LearningPaths\Http\Controllers\Api\UpdatePathController;
 use App\Contexts\LearningPaths\Http\Controllers\Api\DeletePathController;
+use App\Contexts\LearningPaths\Http\Controllers\Api\ShowLessonController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['api', 'auth:sanctum'])
@@ -29,6 +30,9 @@ Route::middleware(['api', 'auth:sanctum'])
 
         Route::delete('modules/{module}', DeleteModuleController::class)
             ->name('modules.destroy');
+
+        Route::get('lessons/{lesson}', ShowLessonController::class)
+            ->name('lessons.show');
 
         Route::get('paths', ListPathsController::class)
             ->name('paths.index');

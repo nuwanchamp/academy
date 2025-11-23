@@ -221,7 +221,12 @@ export default function ModuleView() {
                                             <p className="text-xs uppercase text-muted-foreground">Lesson {lesson.sequence_order}</p>
                                             <h3 className="text-lg font-semibold text-foreground">{lesson.title}</h3>
                                         </div>
-                                        <Badge variant="secondary">Sequence {lesson.sequence_order}</Badge>
+                                        <div className="flex items-center gap-2">
+                                            <Badge variant="secondary">Sequence {lesson.sequence_order}</Badge>
+                                            <Button variant="default" size="sm" asChild>
+                                                <Link to={`/lessons/${lesson.id}`}>View lesson</Link>
+                                            </Button>
+                                        </div>
                                     </div>
                                     <p className="mt-2 text-sm text-muted-foreground">{lesson.summary ?? "No summary provided."}</p>
 

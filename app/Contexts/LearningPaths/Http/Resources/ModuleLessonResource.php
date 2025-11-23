@@ -15,6 +15,7 @@ class ModuleLessonResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'module_id' => $this->module_id,
             'sequence_order' => $this->sequence_order,
             'title' => $this->title,
             'summary' => $this->summary,
@@ -22,6 +23,7 @@ class ModuleLessonResource extends JsonResource
             'body' => $this->body,
             'instructions' => $this->instructions,
             'outcomes' => $this->outcomes ?? [],
+            'updated_at' => $this->updated_at,
             'materials' => $this->whenLoaded('materials', function () {
                 return $this->materials->map(function ($material) {
                     return [
@@ -46,6 +48,27 @@ class ModuleLessonResource extends JsonResource
                         'meta' => $upload->meta ?? [],
                     ];
                 });
+            }),
+            'module' => $this->whenLoaded('module', function () {
+                return [
+                    'id' => $this->module->id,
+                    'code' => $this->module->code,
+                    'title' => $this->module->title,
+                    'status' => $this->module->status,
+                    'estimated_duration' => $this->module->estimated_duration,
+                    'updated_at' => $this->module->updated_at,
+                    'lessons' => $this->module->lessons
+                        ? $this->module
+                            ->lessons
+                            ->sortBy('sequence_order')
+                            ->values()
+                            ->map(fn ($lesson) => [
+                                'id' => $lesson->id,
+                                'title' => $lesson->title,
+                                'sequence_order' => $lesson->sequence_order,
+                            ])
+                        : [],
+                ];
             }),
         ];
     }
