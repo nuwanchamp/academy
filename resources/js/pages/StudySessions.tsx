@@ -9,7 +9,17 @@ import {createStudySession, listStudySessions, StudySessionDTO, StudySessionPayl
 import {Textarea} from "@/components/ui/textarea.tsx";
 import {AlertCircle, CalendarClock, MapPin, Users} from "lucide-react";
 import axios from "axios";
-import {useSearchParams} from "react-router-dom";
+import {Link, useSearchParams} from "react-router-dom";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select.tsx";
+import {enrollStudent} from "@/lib/scheduling.ts";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table.tsx";
 
 type FormState = Omit<StudySessionPayload, "recurrence">;
 
@@ -22,6 +32,9 @@ const defaultForm: FormState = {
     meeting_url: "",
     capacity: 4,
     timezone: "UTC",
+    path_id: null,
+    module_id: null,
+    lesson_id: null,
 };
 
 const formatDateTime = (value: string | null | undefined) => {
@@ -47,6 +60,13 @@ const StudySessions = () => {
     const [error, setError] = useState<string | null>(null);
     const [searchParams] = useSearchParams();
     const [selectedDate, setSelectedDate] = useState<string | null>(searchParams.get("date"));
+    const [studentOptions, setStudentOptions] = useState<Array<{id: number; name: string}>>([]);
+    const [selectedStudentForm, setSelectedStudentForm] = useState<string>("");
+    const [formSelectedStudents, setFormSelectedStudents] = useState<string[]>([]);
+    const [sessionSelectedStudents, setSessionSelectedStudents] = useState<Record<number, string[]>>({});
+    const [enrollMessage, setEnrollMessage] = useState<string | null>(null);
+    const [enrollError, setEnrollError] = useState<string | null>(null);
+    const [isEnrolling, setIsEnrolling] = useState(false);
 
     useEffect(() => {
         const dateParam = searchParams.get("date");
@@ -77,6 +97,24 @@ const StudySessions = () => {
 
     useEffect(() => {
         loadSessions();
+    }, []);
+
+    useEffect(() => {
+        const loadStudents = async () => {
+            try {
+                const {data} = await axios.get<{data: Array<{id: number; first_name: string; last_name: string}>}>("/api/v1/students", {
+                    params: {per_page: 50},
+                });
+                const mapped = (data?.data ?? []).map((item) => ({
+                    id: item.id,
+                    name: `${item.first_name} ${item.last_name}`,
+                }));
+                setStudentOptions(mapped);
+            } catch (err) {
+                // ignore for now
+            }
+        };
+        loadStudents().then(() => {});
     }, []);
 
     const handleInput = (key: keyof FormState, value: string | number) => {
@@ -188,6 +226,38 @@ const StudySessions = () => {
         }
     };
 
+    const handleEnrollStudent = async (sessionId: number, students: string[]) => {
+        if (!students.length) return;
+        setIsEnrolling(true);
+        setEnrollMessage(null);
+        setEnrollError(null);
+        try {
+            let enrolledCount = 0;
+            for (const studentId of students) {
+                try {
+                    await enrollStudent(sessionId, Number(studentId));
+                    enrolledCount += 1;
+                } catch (innerErr) {
+                    // stop on capacity errors
+                    const message = axios.isAxiosError(innerErr)
+                        ? innerErr.response?.data?.message ?? innerErr.message
+                        : "Unable to enroll student.";
+                    setEnrollError(message);
+                    break;
+                }
+            }
+            if (enrolledCount > 0) {
+                setEnrollMessage(`Enrolled ${enrolledCount} student${enrolledCount > 1 ? "s" : ""}.`);
+            }
+            await loadSessions();
+        } catch (err) {
+            const message = axios.isAxiosError(err) ? err.response?.data?.message ?? err.message : "Unable to enroll student.";
+            setEnrollError(message);
+        } finally {
+            setIsEnrolling(false);
+        }
+    };
+
     const handleSelectForEdit = (session: StudySessionDTO, starts_at: string, ends_at: string) => {
         setEditingSessionId(session.id);
         setForm({
@@ -199,6 +269,9 @@ const StudySessions = () => {
             meeting_url: session.meeting_url ?? "",
             capacity: session.capacity,
             timezone: session.timezone ?? "UTC",
+            path_id: session.path_id ?? null,
+            module_id: session.module_id ?? null,
+            lesson_id: session.lesson_id ?? null,
         });
         scrollToForm();
     };
@@ -225,6 +298,9 @@ const StudySessions = () => {
             meeting_url: session.meeting_url ?? "",
             capacity: session.capacity,
             timezone: session.timezone ?? "UTC",
+            path_id: session.path_id ?? null,
+            module_id: session.module_id ?? null,
+            lesson_id: session.lesson_id ?? null,
         });
         scrollToForm();
     }, [sessions, searchParams]);
@@ -236,60 +312,6 @@ const StudySessions = () => {
                 description="Plan small-group sessions, manage capacity, and keep families informed with reminders."
             />
 
-            {selectedDateKey && (
-                <Card id="day-plan" className="shadow-sm">
-                    <CardHeader className="flex flex-row items-start justify-between gap-3">
-                        <div>
-                            <CardTitle className="text-lg">Day plan</CardTitle>
-                            <CardDescription>{formatDayLabel(selectedDateKey)}</CardDescription>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <Button variant="outline" onClick={startCreationForDate}>Create session</Button>
-                            <Button variant="ghost" asChild>
-                                <a href="#session-form">Go to form</a>
-                            </Button>
-                        </div>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        {dayPlan.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">No sessions scheduled for this day.</p>
-                        ) : (
-                            dayPlan.map(({session, starts_at, ends_at, status, id}) => (
-                                <div
-                                    key={id}
-                                    className="rounded-lg border px-3 py-2 hover:border-primary/40 hover:shadow-sm transition cursor-pointer"
-                                    onClick={() => handleSelectForEdit(session, starts_at, ends_at)}
-                                >
-                                    <div className="flex items-center justify-between gap-3">
-                                        <div>
-                                            <div className="font-medium">{session.title}</div>
-                                            <div className="text-sm text-muted-foreground flex items-center gap-2">
-                                                <CalendarClock className="h-4 w-4" />
-                                                <span>{formatDateTime(starts_at)} → {formatDateTime(ends_at)}</span>
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <Badge variant={status === "cancelled" ? "outline" : "secondary"} className="uppercase">
-                                                {status}
-                                            </Badge>
-                                            <Button size="sm" variant="ghost" onClick={(event) => {
-                                                event.stopPropagation();
-                                                handleSelectForEdit(session, starts_at, ends_at);
-                                            }}>Edit</Button>
-                                        </div>
-                                    </div>
-                                    {session.location && (
-                                        <div className="mt-1 text-xs text-muted-foreground flex items-center gap-2">
-                                            <MapPin className="h-4 w-4" />
-                                            <span>{session.location}</span>
-                                        </div>
-                                    )}
-                                </div>
-                            ))
-                        )}
-                    </CardContent>
-                </Card>
-            )}
 
             <div className="grid gap-4 md:grid-cols-3">
                 <Card className="bg-gradient-to-br from-primary/10 via-primary/5 to-background">
@@ -342,9 +364,98 @@ const StudySessions = () => {
                             <Label htmlFor="capacity">Capacity</Label>
                             <Input id="capacity" type="number" min={1} max={50} value={form.capacity} onChange={(e) => handleInput("capacity", Number(e.target.value))} />
                         </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="path_id">Path (optional)</Label>
+                            <Input
+                                id="path_id"
+                                type="number"
+                                min={1}
+                                value={form.path_id ?? ""}
+                                onChange={(e) => handleInput("path_id", e.target.value ? Number(e.target.value) : null)}
+                                placeholder="Path ID"
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="module_id">Module (optional)</Label>
+                            <Input
+                                id="module_id"
+                                type="number"
+                                min={1}
+                                value={form.module_id ?? ""}
+                                onChange={(e) => handleInput("module_id", e.target.value ? Number(e.target.value) : null)}
+                                placeholder="Module ID"
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="lesson_id">Lesson (optional)</Label>
+                            <Input
+                                id="lesson_id"
+                                type="number"
+                                min={1}
+                                value={form.lesson_id ?? ""}
+                                onChange={(e) => handleInput("lesson_id", e.target.value ? Number(e.target.value) : null)}
+                                placeholder="Lesson ID"
+                            />
+                        </div>
                         <div className="space-y-2 md:col-span-2">
                             <Label htmlFor="description">Description</Label>
                             <Textarea id="description" value={form.description ?? ""} onChange={(e) => handleInput("description", e.target.value)} placeholder="Small group comprehension support" />
+                        </div>
+                        <div className="md:col-span-2 flex flex-wrap items-start gap-3 rounded-md border border-dashed p-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="enroll-student">Assign students</Label>
+                                <Select
+                                    value={selectedStudentForm}
+                                    onValueChange={(value) => {
+                                        setSelectedStudentForm(value);
+                                        if (value && !formSelectedStudents.includes(value) && formSelectedStudents.length < (form.capacity || 1)) {
+                                            setFormSelectedStudents((prev) => [...prev, value]);
+                                        }
+                                    }}
+                                >
+                                    <SelectTrigger id="enroll-student" className="w-64">
+                                        <SelectValue placeholder="Select student" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {studentOptions.map((student) => (
+                                            <SelectItem key={student.id} value={String(student.id)}>
+                                                {student.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <div className="text-xs text-muted-foreground">
+                                    {formSelectedStudents.length}/{form.capacity || 1} selected
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                {formSelectedStudents.map((studentId) => {
+                                    const student = studentOptions.find((s) => String(s.id) === studentId);
+                                    return (
+                                        <Badge key={studentId} variant="secondary">
+                                            {student?.name ?? studentId}
+                                        </Badge>
+                                    );
+                                })}
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-sm text-muted-foreground">Enroll selected into</Label>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={
+                                        isEnrolling ||
+                                        !formSelectedStudents.length ||
+                                        !editingSessionId ||
+                                        formSelectedStudents.length > (form.capacity || 1)
+                                    }
+                                    onClick={() => editingSessionId && handleEnrollStudent(editingSessionId, formSelectedStudents)}
+                                >
+                                    {isEnrolling ? "Enrolling..." : "Enroll in this session"}
+                                </Button>
+                            </div>
+                            {enrollMessage && <p className="text-xs text-green-600">{enrollMessage}</p>}
+                            {enrollError && <p className="text-xs text-red-600">{enrollError}</p>}
                         </div>
                         <div className="md:col-span-2 flex items-center justify-between gap-3">
                             <div className="text-sm text-muted-foreground">
@@ -390,6 +501,45 @@ const StudySessions = () => {
                                             <CalendarClock className="h-4 w-4" />
                                             <span>{formatDateTime(occurrence.starts_at)}</span>
                                         </div>
+                                        {(session.path || session.module || session.lesson) && (
+                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                                {session.path && (
+                                                    <Link to={`/paths/${session.path.id}`} className="underline text-primary">
+                                                        Path: {session.path.title}
+                                                    </Link>
+                                                )}
+                                                {session.module && (
+                                                    <Link to={`/modules/${session.module.id}`} className="underline text-primary">
+                                                        Module: {session.module.title}
+                                                    </Link>
+                                                )}
+                                                {session.lesson && (
+                                                    <Link to={`/lessons/${session.lesson.id}`} className="underline text-primary">
+                                                        Lesson: {session.lesson.title}
+                                                    </Link>
+                                                )}
+                                            </div>
+                                        )}
+                                        {(session.enrollments?.length ?? 0) > 0 && (
+                                            <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                                                {session.enrollments?.slice(0, 4).map((enrollment) => {
+                                                    const name = enrollment.student
+                                                        ? `${enrollment.student.preferred_name ?? enrollment.student.first_name} ${enrollment.student.last_name}`
+                                                        : `Student #${enrollment.student_id}`;
+                                                    return <Badge key={enrollment.id} variant="outline">{name}</Badge>;
+                                                })}
+                                                {(session.enrollments?.length ?? 0) > 4 && (
+                                                    <Badge variant="outline">+{(session.enrollments?.length ?? 0) - 4} more</Badge>
+                                                )}
+                                            </div>
+                                        )}
+                                        {(session.path || session.module || session.lesson) && (
+                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                                {session.path && <Badge variant="outline">Path: {session.path.title}</Badge>}
+                                                {session.module && <Badge variant="outline">Module: {session.module.title}</Badge>}
+                                                {session.lesson && <Badge variant="outline">Lesson: {session.lesson.title}</Badge>}
+                                            </div>
+                                        )}
                                         {session.location && (
                                             <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
                                                 <MapPin className="h-4 w-4" />
@@ -415,54 +565,130 @@ const StudySessions = () => {
                 </Card>
             )}
 
-            <div className="grid gap-4 md:grid-cols-2">
-                {isLoading ? (
-                    <Card className="border-dashed md:col-span-2">
-                        <CardContent className="py-10 text-center text-muted-foreground">Loading your study sessions…</CardContent>
-                    </Card>
-                ) : sessions.length === 0 ? (
-                    <Card className="border-dashed md:col-span-2">
-                        <CardContent className="py-12 text-center">
-                            <CardTitle className="text-lg">No study sessions yet</CardTitle>
-                            <CardDescription>Use the quick form above to start scheduling.</CardDescription>
-                        </CardContent>
-                    </Card>
-                ) : (
-                    sessions.map((session) => (
-                        <Card key={session.id} className="shadow-sm">
-                            <CardHeader className="flex flex-row items-start justify-between gap-3">
-                                <div className="space-y-1">
-                                    <CardTitle className="flex items-center gap-2">
-                                        {session.title}
-                                        <Badge variant={session.status === "cancelled" ? "outline" : "secondary"} className="uppercase">
-                                            {session.status}
-                                        </Badge>
-                                    </CardTitle>
-                                    <CardDescription>{session.description ?? "No description provided."}</CardDescription>
-                                </div>
-                                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                    <Users className="h-4 w-4" />
-                                    <span>{session.enrolled_count}/{session.capacity}</span>
-                                    <Badge variant="outline">Waitlist {session.waitlist_count}</Badge>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                    <CalendarClock className="h-4 w-4" />
-                                    <span>{formatDateTime(session.starts_at)} → {formatDateTime(session.ends_at)}</span>
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                    {(session.occurrences ?? []).map((occurrence) => (
-                                        <Badge key={occurrence.id} variant={occurrence.status === "cancelled" ? "outline" : "secondary"}>
-                                            {formatDateTime(occurrence.starts_at)}
-                                        </Badge>
-                                    ))}
-                                </div>
-                            </CardContent>
-                        </Card>
-                    ))
-                )}
-            </div>
+            {isLoading ? (
+                <Card className="border-dashed">
+                    <CardContent className="py-10 text-center text-muted-foreground">Loading your study sessions…</CardContent>
+                </Card>
+            ) : sessions.length === 0 ? (
+                <Card className="border-dashed">
+                    <CardContent className="py-12 text-center">
+                        <CardTitle className="text-lg">No study sessions yet</CardTitle>
+                        <CardDescription>Use the quick form above to start scheduling.</CardDescription>
+                    </CardContent>
+                </Card>
+            ) : (
+                <Card className="shadow-sm">
+                    <CardHeader>
+                        <CardTitle>All sessions</CardTitle>
+                        <CardDescription>List of every study session with capacity and enrollment.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="overflow-auto">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Title</TableHead>
+                                    <TableHead>Status</TableHead>
+                                    <TableHead>Starts</TableHead>
+                                    <TableHead>Ends</TableHead>
+                                    <TableHead>Capacity</TableHead>
+                                    <TableHead>Enrolled</TableHead>
+                                    <TableHead>Students</TableHead>
+                                    <TableHead>Location</TableHead>
+                                    <TableHead>Actions</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {sessions.map((session) => (
+                                    <TableRow key={session.id}>
+                                        <TableCell className="font-medium">{session.title}</TableCell>
+                                        <TableCell>
+                                            <Badge variant={session.status === "cancelled" ? "outline" : "secondary"} className="uppercase">
+                                                {session.status}
+                                            </Badge>
+                                        </TableCell>
+                                        <TableCell>{formatDateTime(session.starts_at)}</TableCell>
+                                        <TableCell>{formatDateTime(session.ends_at)}</TableCell>
+                                        <TableCell>{session.capacity}</TableCell>
+                                        <TableCell>
+                                            {session.enrolled_count}/{session.capacity} <Badge variant="outline">Wait {session.waitlist_count}</Badge>
+                                        </TableCell>
+                                        <TableCell>
+                                            <div className="flex flex-wrap gap-1">
+                                                {session.enrollments?.slice(0, 5).map((enrollment) => {
+                                                    const student = enrollment.student;
+                                                    const name = student
+                                                        ? `${student.preferred_name ?? student.first_name} ${student.last_name}`
+                                                        : `Student #${enrollment.student_id}`;
+                                                    return <Badge key={enrollment.id} variant="outline">{name}</Badge>;
+                                                })}
+                                                {(session.enrollments?.length ?? 0) > 5 && (
+                                                    <Badge variant="outline">+{(session.enrollments?.length ?? 0) - 5}</Badge>
+                                                )}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell>{session.location ?? "—"}</TableCell>
+                                        <TableCell>
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={() => handleSelectForEdit(session, session.starts_at, session.ends_at)}
+                                                >
+                                                    Edit
+                                                </Button>
+                                                {session.lesson && (
+                                                    <Button asChild variant="outline" size="sm">
+                                                        <Link to={`/lessons/${session.lesson.id}`}>View lesson</Link>
+                                                    </Button>
+                                                )}
+                                                {!session.lesson && session.module && (
+                                                    <Button asChild variant="outline" size="sm">
+                                                        <Link to={`/modules/${session.module.id}`}>View module</Link>
+                                                    </Button>
+                                                )}
+                                                <Select
+                                                    value={(sessionSelectedStudents[session.id] ?? [])[0] ?? ""}
+                                                    onValueChange={(value) => {
+                                                        const maxCap = session.capacity || 1;
+                                                        setSessionSelectedStudents((prev) => {
+                                                            const current = prev[session.id] ?? [];
+                                                            if (!value || current.includes(value) || current.length >= maxCap) return prev;
+                                                            return {...prev, [session.id]: [...current, value]};
+                                                        });
+                                                    }}
+                                                >
+                                                    <SelectTrigger className="w-44">
+                                                        <SelectValue placeholder="Assign student" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {studentOptions.map((student) => (
+                                                            <SelectItem key={student.id} value={String(student.id)}>
+                                                                {student.name}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <Button
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    disabled={
+                                                        isEnrolling ||
+                                                        (sessionSelectedStudents[session.id]?.length ?? 0) === 0 ||
+                                                        (sessionSelectedStudents[session.id]?.length ?? 0) > (session.capacity || 1)
+                                                    }
+                                                    onClick={() => handleEnrollStudent(session.id, sessionSelectedStudents[session.id] ?? [])}
+                                                >
+                                                    Enroll
+                                                </Button>
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </CardContent>
+                </Card>
+            )}
         </div>
     );
 };

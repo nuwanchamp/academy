@@ -80,6 +80,11 @@ class Module extends Model
         return $this->hasMany(ModuleTag::class);
     }
 
+    public function studentAssignments(): HasMany
+    {
+        return $this->hasMany(StudentModuleAssignment::class);
+    }
+
     public function paths(): BelongsToMany
     {
         return $this->belongsToMany(Path::class, 'path_modules')

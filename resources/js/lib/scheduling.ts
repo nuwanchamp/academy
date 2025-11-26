@@ -9,6 +9,9 @@ export interface StudySessionPayload {
     meeting_url?: string | null;
     capacity: number;
     timezone?: string;
+    path_id?: number | null;
+    module_id?: number | null;
+    lesson_id?: number | null;
     recurrence?: {
         frequency: 'daily' | 'weekly';
         count: number;
@@ -33,6 +36,19 @@ export interface StudySessionDTO {
     capacity: number;
     timezone: string;
     status: string;
+    path_id?: number | null;
+    module_id?: number | null;
+    lesson_id?: number | null;
+    path?: {id: number; code: string; title: string} | null;
+    module?: {id: number; code: string; title: string} | null;
+    lesson?: {id: number; title: string; sequence_order: number} | null;
+    enrollments?: Array<{
+        id: number;
+        student_id: number;
+        status?: string;
+        waitlist_position?: number | null;
+        student?: {id: number; first_name: string; last_name: string; preferred_name?: string | null} | null;
+    }>;
     enrolled_count: number;
     waitlist_count: number;
     occurrences?: StudySessionOccurrenceDTO[];

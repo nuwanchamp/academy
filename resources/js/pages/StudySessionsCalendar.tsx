@@ -47,6 +47,8 @@ const toMinutes = (value: string) => {
     return parsed.getHours() * 60 + parsed.getMinutes();
 };
 
+const studentDisplayName = (student?: {first_name: string; last_name: string; preferred_name?: string | null}) =>
+    student ? `${student.preferred_name ?? student.first_name} ${student.last_name}` : null;
 const toTimeRange = (start: string, end: string) => `${toTimeLabel(start)} – ${toTimeLabel(end)}`;
 
 const clamp = (min: number, value: number, max: number) => Math.max(min, Math.min(max, value));
@@ -321,7 +323,7 @@ export default function StudySessionsCalendar() {
                                                 <div
                                                     key={occurrence.id}
                                                     className={cn(
-                                                        "absolute left-2 right-2 rounded-lg border shadow-sm backdrop-blur p-3 cursor-pointer transition text-sm",
+                                                        "absolute left-2 right-2 rounded-lg border shadow-sm backdrop-blur p-3 cursor-pointer transition text-sm overflow-hidden",
                                                         color,
                                                         isSelected ? "ring-2 ring-primary/30 border-primary/50" : "hover:border-primary/50"
                                                     )}
@@ -347,6 +349,21 @@ export default function StudySessionsCalendar() {
                                                     <div className="text-[11px] text-muted-foreground mt-1">
                                                         {occurrence.session.enrolled_count}/{occurrence.session.capacity} enrolled · Waitlist {occurrence.session.waitlist_count}
                                                     </div>
+                                                    {(occurrence.session.enrollments?.length ?? 0) > 0 && (
+                                                        <div className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted-foreground overflow-hidden">
+                                                            {occurrence.session.enrollments?.slice(0, 3).map((enrollment) => {
+                                                                const name = studentDisplayName(enrollment.student) ?? `Student #${enrollment.student_id}`;
+                                                                return (
+                                                                    <Badge key={enrollment.id} variant="outline">
+                                                                        {name}
+                                                                    </Badge>
+                                                                );
+                                                            })}
+                                                            {(occurrence.session.enrollments?.length ?? 0) > 3 && (
+                                                                <Badge variant="outline">+{(occurrence.session.enrollments?.length ?? 0) - 3}</Badge>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             );
                                         })}
@@ -607,6 +624,18 @@ export default function StudySessionsCalendar() {
                                         <Users className="h-4 w-4" />
                                         <span>{selectedOccurrence.session.enrolled_count} enrolled · Waitlist {selectedOccurrence.session.waitlist_count}</span>
                                     </div>
+                                    {(selectedOccurrence.session.enrollments?.length ?? 0) > 0 && (
+                                        <div className="flex flex-wrap gap-2">
+                                            {selectedOccurrence.session.enrollments?.map((enrollment) => {
+                                                const name = studentDisplayName(enrollment.student) ?? `Student #${enrollment.student_id}`;
+                                                return (
+                                                    <Badge key={enrollment.id} variant="outline">
+                                                        {name}
+                                                    </Badge>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                     <div className="flex gap-2">
                                         <Button size="sm" onClick={() => handleEdit(selectedOccurrence)}>Edit in Study Sessions</Button>
                                         <Button size="sm" variant="outline" onClick={handleCreate}>Create session</Button>

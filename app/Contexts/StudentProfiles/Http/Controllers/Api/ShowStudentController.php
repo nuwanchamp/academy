@@ -25,6 +25,13 @@ class ShowStudentController extends Controller
             abort(Response::HTTP_FORBIDDEN);
         }
 
-        return new StudentResource($student->load('guardians.guardianProfile'));
+        return new StudentResource(
+            $student->load([
+                'guardians.guardianProfile',
+                'pathAssignments.path',
+                'moduleAssignments.module',
+                'lessonAssignments.lesson',
+            ])
+        );
     }
 }

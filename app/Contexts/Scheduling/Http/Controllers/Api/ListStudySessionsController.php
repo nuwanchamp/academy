@@ -25,7 +25,13 @@ class ListStudySessionsController extends Controller
                 'enrollments as enrolled_count' => fn ($query) => $query->where('status', EnrollmentStatus::ENROLLED),
                 'enrollments as waitlist_count' => fn ($query) => $query->where('status', EnrollmentStatus::WAITLISTED),
             ])
-            ->with('occurrences')
+            ->with([
+                'occurrences',
+                'path',
+                'module',
+                'lesson',
+                'enrollments.student',
+            ])
             ->orderBy('starts_at')
             ->get();
 

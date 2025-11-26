@@ -29,6 +29,9 @@ class StoreStudySessionRequest extends FormRequest
             'recurrence' => ['nullable', 'array'],
             'recurrence.frequency' => ['required_with:recurrence', 'in:daily,weekly'],
             'recurrence.count' => ['required_with:recurrence', 'integer', 'min:1', 'max:52'],
+            'path_id' => ['nullable', 'integer', 'exists:paths,id'],
+            'module_id' => ['nullable', 'integer', 'exists:modules,id'],
+            'lesson_id' => ['nullable', 'integer', 'exists:module_lessons,id'],
         ];
     }
 }

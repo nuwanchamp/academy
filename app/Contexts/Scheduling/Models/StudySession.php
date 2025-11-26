@@ -16,6 +16,9 @@ class StudySession extends Model
 
     protected $fillable = [
         'teacher_id',
+        'path_id',
+        'module_id',
+        'lesson_id',
         'title',
         'description',
         'starts_at',
@@ -45,6 +48,21 @@ class StudySession extends Model
     public function teacher()
     {
         return $this->belongsTo(User::class, 'teacher_id');
+    }
+
+    public function path()
+    {
+        return $this->belongsTo(\App\Contexts\LearningPaths\Models\Path::class, 'path_id');
+    }
+
+    public function module()
+    {
+        return $this->belongsTo(\App\Contexts\LearningPaths\Models\Module::class, 'module_id');
+    }
+
+    public function lesson()
+    {
+        return $this->belongsTo(\App\Contexts\LearningPaths\Models\ModuleLesson::class, 'lesson_id');
     }
 
     public function enrollments()

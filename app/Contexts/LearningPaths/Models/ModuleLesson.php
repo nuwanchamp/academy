@@ -49,4 +49,9 @@ class ModuleLesson extends Model
     {
         return $this->hasMany(LessonMediaUpload::class, 'lesson_id');
     }
+
+    public function studentAssignments(): HasMany
+    {
+        return $this->hasMany(StudentLessonAssignment::class, 'lesson_id');
+    }
 }

@@ -22,6 +22,6 @@ class ShowStudySessionController extends Controller
             abort(Response::HTTP_FORBIDDEN);
         }
 
-        return new StudySessionResource($studySession->load('occurrences'));
+        return new StudySessionResource($studySession->load(['occurrences', 'path', 'module', 'lesson', 'enrollments.student']));
     }
 }

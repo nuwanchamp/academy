@@ -52,6 +52,9 @@ class UpdateStudySessionAction
             $statusValue = $status instanceof StudySessionStatus ? $status->value : $status;
 
             $session->forceFill([
+                'path_id' => $attributes['path_id'] ?? $session->path_id,
+                'module_id' => $attributes['module_id'] ?? $session->module_id,
+                'lesson_id' => $attributes['lesson_id'] ?? $session->lesson_id,
                 'title' => $attributes['title'] ?? $session->title,
                 'description' => $attributes['description'] ?? $session->description,
                 'location' => $attributes['location'] ?? $session->location,

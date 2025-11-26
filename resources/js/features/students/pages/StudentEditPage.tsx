@@ -23,8 +23,15 @@ import {H3} from "@/components/ui/typography/h3.tsx";
 import StudentModuleItem from "@/components/ui/StudentModuleItem.tsx";
 import {Switch} from "@/components/ui/switch.tsx";
 import {STUDENT_STATUS_LABELS, STUDENT_STATUS_TONES} from "@/features/students/constants.ts";
-import type {StudentProfile} from "@/features/students/types/student";
+import type {
+    StudentLessonAssignment,
+    StudentModuleAssignment,
+    StudentPathAssignment,
+    StudentProfile,
+} from "@/features/students/types/student";
 import logoSrc from "../../../../assets/profile-girl.svg";
+import {Separator} from "@/components/ui/separator.tsx";
+import {Select as UiSelect, SelectContent as UiSelectContent, SelectItem as UiSelectItem, SelectTrigger as UiSelectTrigger, SelectValue as UiSelectValue} from "@/components/ui/select.tsx";
 
 const diagnosisOptions = ["OCD", "ADHD", "Downs Syndrome", "LCD", "ABCD"];
 
@@ -137,6 +144,9 @@ type StudentEditProps = {
 const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
     const {id} = useParams<{id: string}>();
     const [student, setStudent] = useState<StudentProfile | null>(null);
+    const [pathAssignments, setPathAssignments] = useState<StudentPathAssignment[]>([]);
+    const [moduleAssignments, setModuleAssignments] = useState<StudentModuleAssignment[]>([]);
+    const [lessonAssignments, setLessonAssignments] = useState<StudentLessonAssignment[]>([]);
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
     const [refreshIndex, setRefreshIndex] = useState(0);
@@ -153,6 +163,8 @@ const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [saveError, setSaveError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
+    const [pathOptions, setPathOptions] = useState<Array<{id: number; title: string; code?: string | null}>>([]);
+    const [moduleOptions, setModuleOptions] = useState<Array<{id: number; title: string; code?: string | null}>>([]);
     const [guardianForm, setGuardianForm] = useState({
         id: null as number | null,
         name: "",
@@ -164,6 +176,41 @@ const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
         is_primary: false,
         notifications_opt_in: true,
     });
+    const [moduleAssignForm, setModuleAssignForm] = useState<{
+        module_id: string;
+        path_id: string;
+        is_required: boolean;
+        priority: string;
+        status: string;
+    }>({
+        module_id: "",
+        path_id: "",
+        is_required: true,
+        priority: "",
+        status: "assigned",
+    });
+    const [isAssigningModule, setIsAssigningModule] = useState(false);
+    const [assignError, setAssignError] = useState<string | null>(null);
+    const [assignMessage, setAssignMessage] = useState<string | null>(null);
+    const [pathAssignForm, setPathAssignForm] = useState<{
+        path_id: string;
+        is_required: boolean;
+        priority: string;
+        status: string;
+    }>({
+        path_id: "",
+        is_required: true,
+        priority: "",
+        status: "assigned",
+    });
+    const [isAssigningPath, setIsAssigningPath] = useState(false);
+    const [pathAssignMessage, setPathAssignMessage] = useState<string | null>(null);
+    const [pathAssignError, setPathAssignError] = useState<string | null>(null);
+    const [sessionEnrollOptions, setSessionEnrollOptions] = useState<Array<{id: number; title: string; starts_at: string}>>([]);
+    const [sessionEnrollForm, setSessionEnrollForm] = useState<string>("");
+    const [isEnrolling, setIsEnrolling] = useState(false);
+    const [enrollMessage, setEnrollMessage] = useState<string | null>(null);
+    const [enrollError, setEnrollError] = useState<string | null>(null);
 
     useEffect(() => {
         let isMounted = true;
@@ -184,6 +231,9 @@ const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
                 }
 
                 setStudent(data.data);
+                setPathAssignments(data.data.path_assignments ?? []);
+                setModuleAssignments(data.data.module_assignments ?? []);
+                setLessonAssignments(data.data.lesson_assignments ?? []);
                 setError(null);
             } catch (fetchError) {
                 if (!isMounted) {
@@ -198,7 +248,31 @@ const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
             }
         };
 
+        const fetchAssignmentOptions = async () => {
+            try {
+                const [pathsResponse, modulesResponse, sessionsResponse] = await Promise.all([
+                    axios.get<{data: Array<{id: number; title: string; code?: string | null}>}>("/api/v1/paths", {
+                        params: {per_page: 50},
+                    }),
+                    axios.get<{data: Array<{id: number; title: string; code?: string | null}>}>("/api/v1/modules", {
+                        params: {per_page: 50},
+                    }),
+                    axios.get<{data: Array<{id: number; title: string; starts_at: string}>}>("/api/v1/study-sessions"),
+                ]);
+
+                if (!isMounted) return;
+                setPathOptions(pathsResponse.data?.data ?? []);
+                setModuleOptions(modulesResponse.data?.data ?? []);
+                setSessionEnrollOptions(sessionsResponse.data?.data ?? []);
+            } catch (err) {
+                // keep defaults; surface softly
+                if (!isMounted) return;
+                setAssignError((prev) => prev ?? buildErrorMessage(err));
+            }
+        };
+
         fetchStudent().then(() => {});
+        fetchAssignmentOptions().then(() => {});
 
         return () => {
             isMounted = false;
@@ -356,11 +430,161 @@ const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
         try {
             const {data} = await axios.patch<{data: StudentProfile}>(`/api/v1/students/${student.id}`, payload);
             setStudent(data.data);
+            setPathAssignments(data.data.path_assignments ?? []);
+            setModuleAssignments(data.data.module_assignments ?? []);
+            setLessonAssignments(data.data.lesson_assignments ?? []);
             setSaveMessage("Student profile updated.");
         } catch (saveErr) {
             setSaveError(buildErrorMessage(saveErr));
         } finally {
             setIsSaving(false);
+        }
+    };
+
+    const upsertModuleAssignment = (assignment: StudentModuleAssignment) => {
+        setModuleAssignments((prev) => {
+            const existingIndex = prev.findIndex((item) => item.id === assignment.id);
+            if (existingIndex >= 0) {
+                const next = [...prev];
+                next[existingIndex] = assignment;
+                return next;
+            }
+            return [assignment, ...prev];
+        });
+    };
+
+    const assignModuleToStudent = async ({
+        moduleId,
+        pathId,
+        isRequired,
+        priority,
+        status,
+    }: {
+        moduleId: number;
+        pathId?: number | null;
+        isRequired: boolean;
+        priority?: number | null;
+        status: string;
+    }) => {
+        if (!student?.id) return null;
+        const {data} = await axios.post<{data: StudentModuleAssignment}>(
+            `/api/v1/students/${student.id}/module-assignments`,
+            {
+                module_id: moduleId,
+                path_id: pathId ?? null,
+                is_required: isRequired,
+                priority: priority ?? null,
+                status,
+            }
+        );
+        upsertModuleAssignment(data.data);
+        return data.data;
+    };
+
+    const handleAssignModule = async () => {
+        if (!student?.id) return;
+        setIsAssigningModule(true);
+        setAssignError(null);
+        setAssignMessage(null);
+        try {
+            const payload = {
+                module_id: moduleAssignForm.module_id ? Number(moduleAssignForm.module_id) : null,
+                path_id: moduleAssignForm.path_id ? Number(moduleAssignForm.path_id) : null,
+                is_required: moduleAssignForm.is_required,
+                priority: moduleAssignForm.priority ? Number(moduleAssignForm.priority) : null,
+                status: moduleAssignForm.status,
+            };
+
+            await assignModuleToStudent({
+                moduleId: payload.module_id as number,
+                pathId: payload.path_id,
+                isRequired: payload.is_required ?? true,
+                priority: payload.priority ?? undefined,
+                status: payload.status ?? "assigned",
+            });
+
+            setAssignMessage("Module assignment saved.");
+            setModuleAssignForm({
+                module_id: "",
+                path_id: moduleAssignForm.path_id,
+                is_required: moduleAssignForm.is_required,
+                priority: moduleAssignForm.priority,
+                status: moduleAssignForm.status,
+            });
+        } catch (err) {
+            setAssignError(buildErrorMessage(err));
+        } finally {
+            setIsAssigningModule(false);
+        }
+    };
+
+    const handleAssignPath = async () => {
+        if (!student?.id || !pathAssignForm.path_id) return;
+        setIsAssigningPath(true);
+        setPathAssignError(null);
+        setPathAssignMessage(null);
+
+        const pathIdNumber = Number(pathAssignForm.path_id);
+
+        try {
+            const {data} = await axios.post<{data: StudentPathAssignment}>(
+                `/api/v1/students/${student.id}/path-assignments`,
+                {
+                    path_id: pathIdNumber,
+                    is_required: pathAssignForm.is_required,
+                    priority: pathAssignForm.priority ? Number(pathAssignForm.priority) : null,
+                    status: pathAssignForm.status,
+                }
+            );
+
+            setPathAssignments((prev) => {
+                const index = prev.findIndex((item) => item.id === data.data.id);
+                if (index >= 0) {
+                    const next = [...prev];
+                    next[index] = data.data;
+                    return next;
+                }
+                return [data.data, ...prev];
+            });
+
+            // pull modules from the selected path and auto-assign
+            const pathResponse = await axios.get<{data: {modules?: Array<{id: number}>}}>(`/api/v1/paths/${pathIdNumber}`);
+            const modules = pathResponse.data?.data?.modules ?? [];
+            for (const module of modules) {
+                if (!module?.id) continue;
+                await assignModuleToStudent({
+                    moduleId: module.id,
+                    pathId: pathIdNumber,
+                    isRequired: pathAssignForm.is_required,
+                    priority: pathAssignForm.priority ? Number(pathAssignForm.priority) : undefined,
+                    status: pathAssignForm.status,
+                });
+            }
+
+            setPathAssignMessage("Path assigned and modules populated.");
+        } catch (err) {
+            setPathAssignError(buildErrorMessage(err));
+        } finally {
+            setIsAssigningPath(false);
+        }
+    };
+
+    const handleEnrollSession = async () => {
+        if (!student?.id || !sessionEnrollForm) return;
+        setIsEnrolling(true);
+        setEnrollError(null);
+        setEnrollMessage(null);
+
+        try {
+            await axios.post(`/api/v1/study-sessions/${sessionEnrollForm}/enrollments`, {
+                student_id: student.id,
+            });
+            setEnrollMessage("Student enrolled to session.");
+            setSessionEnrollForm("");
+        } catch (err) {
+            setEnrollError(buildErrorMessage(err));
+        } finally {
+            setIsEnrolling(false);
         }
     };
 
@@ -760,25 +984,337 @@ const StudentEditPage = ({readOnly = false}: StudentEditProps) => {
                             </Card>
                         </TabsContent>
                         <TabsContent value="modules">
-                            <div className="mt-6 flex w-full flex-col gap-6">
-                                <StudentModuleItem
-                                    name="Number System"
-                                    status="completed"
-                                    description="Learn the basics of number system."
-                                    id="1"
-                                />
-                                <StudentModuleItem
-                                    name="Phonics Basics"
-                                    status="active"
-                                    description="Sound recognition and letter combinations"
-                                    id="2"
-                                />
-                                <StudentModuleItem
-                                    name="Life Skills: Daily Routines"
-                                    status="active"
-                                    description="Understanding morning and evening routines"
-                                    id="3"
-                                />
+                            <div className="mt-6 flex w-full flex-col gap-4">
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle>Assignments</CardTitle>
+                                        <CardDescription>Required vs optional learning for this student.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="grid gap-4">
+                                        <div className="space-y-2">
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Paths</p>
+                                            <div className="space-y-2">
+                                                {pathAssignments.length > 0 ? (
+                                                    pathAssignments.map((assignment) => (
+                                                        <Link
+                                                            key={assignment.id}
+                                                            to={assignment.path ? `/paths/${assignment.path.id}` : "#"}
+                                                            className="flex items-center justify-between rounded-md border px-3 py-2 transition hover:border-primary hover:bg-primary/5"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <p className="text-sm font-semibold text-foreground">
+                                                                    {assignment.path ? assignment.path.title : `Path #${assignment.path_id}`}
+                                                                </p>
+                                                                <p className="text-xs text-muted-foreground">{assignment.path?.code ?? "Assigned path"}</p>
+                                                            </div>
+                                                            <Badge variant={assignment.is_required ? "secondary" : "outline"}>
+                                                                {assignment.is_required ? "Required" : "Optional"}
+                                                            </Badge>
+                                                        </Link>
+                                                    ))
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground">No path assignments.</p>
+                                                )}
+                                                {!readOnly && student && (
+                                                    <div className="rounded-md border border-dashed p-3 space-y-2">
+                                                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Add path</p>
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <Field className="col-span-2">
+                                                                <FieldLabel htmlFor="assign-path-select">Path</FieldLabel>
+                                                                <UiSelect
+                                                                    value={pathAssignForm.path_id}
+                                                                    onValueChange={(value) =>
+                                                                        setPathAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            path_id: value,
+                                                                        }))
+                                                                    }
+                                                                >
+                                                                    <UiSelectTrigger id="assign-path-select">
+                                                                        <UiSelectValue placeholder="Select path" />
+                                                                    </UiSelectTrigger>
+                                                                    <UiSelectContent>
+                                                                        {pathOptions.map((option) => (
+                                                                            <UiSelectItem key={option.id} value={String(option.id)}>
+                                                                                {option.title} {option.code ? `(${option.code})` : ""}
+                                                                            </UiSelectItem>
+                                                                        ))}
+                                                                    </UiSelectContent>
+                                                                </UiSelect>
+                                                            </Field>
+                                                            <Field>
+                                                                <FieldLabel htmlFor="path-priority">Priority (optional)</FieldLabel>
+                                                                <Input
+                                                                    id="path-priority"
+                                                                    type="number"
+                                                                    min={1}
+                                                                    value={pathAssignForm.priority}
+                                                                    onChange={(e) =>
+                                                                        setPathAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            priority: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                />
+                                                            </Field>
+                                                            <Field>
+                                                                <FieldLabel htmlFor="path-status">Status</FieldLabel>
+                                                                <UiSelect
+                                                                    value={pathAssignForm.status}
+                                                                    onValueChange={(value) =>
+                                                                        setPathAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            status: value,
+                                                                        }))
+                                                                    }
+                                                                >
+                                                                    <UiSelectTrigger id="path-status">
+                                                                        <UiSelectValue />
+                                                                    </UiSelectTrigger>
+                                                                    <UiSelectContent>
+                                                                        <UiSelectItem value="assigned">Assigned</UiSelectItem>
+                                                                        <UiSelectItem value="in-progress">In progress</UiSelectItem>
+                                                                        <UiSelectItem value="completed">Completed</UiSelectItem>
+                                                                    </UiSelectContent>
+                                                                </UiSelect>
+                                                            </Field>
+                                                        </div>
+                                                        <div className="flex items-center gap-3">
+                                                            <Checkbox
+                                                                id="path-required"
+                                                                checked={pathAssignForm.is_required}
+                                                                onCheckedChange={(checked) =>
+                                                                    setPathAssignForm((prev) => ({
+                                                                        ...prev,
+                                                                        is_required: Boolean(checked),
+                                                                    }))
+                                                                }
+                                                            />
+                                                            <FieldLabel htmlFor="path-required" className="font-normal">Required (applies to modules)</FieldLabel>
+                                                        </div>
+                                                        {pathAssignMessage && <p className="text-xs text-green-600">{pathAssignMessage}</p>}
+                                                        {(pathAssignError || assignError) && (
+                                                            <p className="text-xs text-red-600">{pathAssignError ?? assignError}</p>
+                                                        )}
+                                                        <div className="flex justify-end">
+                                                            <Button
+                                                                size="sm"
+                                                                onClick={handleAssignPath}
+                                                                disabled={isAssigningPath || !pathAssignForm.path_id}
+                                                            >
+                                                                {isAssigningPath ? "Saving..." : "Assign path + modules"}
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <Separator />
+                                        <div className="space-y-2">
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Modules</p>
+                                            <div className="space-y-2">
+                                                {moduleAssignments.length > 0 ? (
+                                                    moduleAssignments.map((assignment) => (
+                                                        <Link
+                                                            key={assignment.id}
+                                                            to={assignment.module ? `/modules/${assignment.module.id}` : "#"}
+                                                            className="flex items-center justify-between rounded-md border px-3 py-2 transition hover:border-primary hover:bg-primary/5"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <p className="text-sm font-semibold text-foreground">
+                                                                    {assignment.module ? assignment.module.title : `Module #${assignment.module_id}`}
+                                                                </p>
+                                                                <p className="text-xs text-muted-foreground">
+                                                                    {assignment.module?.code ?? "Assigned module"}
+                                                                </p>
+                                                            </div>
+                                                            <Badge variant={assignment.is_required ? "secondary" : "outline"}>
+                                                                {assignment.is_required ? "Required" : "Optional"}
+                                                            </Badge>
+                                                        </Link>
+                                                    ))
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground">No module assignments.</p>
+                                                )}
+                                                {!readOnly && student && (
+                                                    <div className="rounded-md border border-dashed p-3 space-y-2">
+                                                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Add module</p>
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <Field>
+                                                                <FieldLabel htmlFor="assign-module-id">Module</FieldLabel>
+                                                                <UiSelect
+                                                                    value={moduleAssignForm.module_id}
+                                                                    onValueChange={(value) =>
+                                                                        setModuleAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            module_id: value,
+                                                                        }))
+                                                                    }
+                                                                >
+                                                                    <UiSelectTrigger id="assign-module-id">
+                                                                        <UiSelectValue placeholder="Select module" />
+                                                                    </UiSelectTrigger>
+                                                                    <UiSelectContent>
+                                                                        {moduleOptions.map((option) => (
+                                                                            <UiSelectItem key={option.id} value={String(option.id)}>
+                                                                                {option.title} {option.code ? `(${option.code})` : ""}
+                                                                            </UiSelectItem>
+                                                                        ))}
+                                                                    </UiSelectContent>
+                                                                </UiSelect>
+                                                            </Field>
+                                                            <Field>
+                                                                <FieldLabel htmlFor="assign-path-id">Path (optional)</FieldLabel>
+                                                                <UiSelect
+                                                                    value={moduleAssignForm.path_id}
+                                                                    onValueChange={(value) =>
+                                                                        setModuleAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            path_id: value === "__none__" ? "" : value,
+                                                                        }))
+                                                                    }
+                                                                >
+                                                                <UiSelectTrigger id="assign-path-id">
+                                                                    <UiSelectValue placeholder="Select path" />
+                                                                </UiSelectTrigger>
+                                                                <UiSelectContent>
+                                                                    <UiSelectItem value="__none__">None</UiSelectItem>
+                                                                    {pathOptions.map((option) => (
+                                                                        <UiSelectItem key={option.id} value={String(option.id)}>
+                                                                            {option.title} {option.code ? `(${option.code})` : ""}
+                                                                        </UiSelectItem>
+                                                                    ))}
+                                                                    </UiSelectContent>
+                                                                </UiSelect>
+                                                            </Field>
+                                                        </div>
+                                                        <div className="flex items-center gap-3">
+                                                            <Checkbox
+                                                                id="assign-required"
+                                                                checked={moduleAssignForm.is_required}
+                                                                onCheckedChange={(checked) =>
+                                                                    setModuleAssignForm((prev) => ({
+                                                                        ...prev,
+                                                                        is_required: Boolean(checked),
+                                                                    }))
+                                                                }
+                                                            />
+                                                            <FieldLabel htmlFor="assign-required" className="font-normal">Required</FieldLabel>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <Field>
+                                                                <FieldLabel htmlFor="assign-priority">Priority (optional)</FieldLabel>
+                                                                <Input
+                                                                    id="assign-priority"
+                                                                    type="number"
+                                                                    min={1}
+                                                                    value={moduleAssignForm.priority}
+                                                                    onChange={(e) =>
+                                                                        setModuleAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            priority: e.target.value,
+                                                                        }))
+                                                                    }
+                                                                />
+                                                            </Field>
+                                                            <Field>
+                                                                <FieldLabel htmlFor="assign-status">Status</FieldLabel>
+                                                                <UiSelect
+                                                                    value={moduleAssignForm.status}
+                                                                    onValueChange={(value) =>
+                                                                        setModuleAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            status: value,
+                                                                        }))
+                                                                    }
+                                                                >
+                                                                    <UiSelectTrigger id="assign-status">
+                                                                        <UiSelectValue />
+                                                                    </UiSelectTrigger>
+                                                                    <UiSelectContent>
+                                                                        <UiSelectItem value="assigned">Assigned</UiSelectItem>
+                                                                        <UiSelectItem value="in-progress">In progress</UiSelectItem>
+                                                                        <UiSelectItem value="completed">Completed</UiSelectItem>
+                                                                    </UiSelectContent>
+                                                                </UiSelect>
+                                                            </Field>
+                                                        </div>
+                                                        {assignMessage && <p className="text-xs text-green-600">{assignMessage}</p>}
+                                                        {assignError && <p className="text-xs text-red-600">{assignError}</p>}
+                                                        <div className="flex justify-end">
+                                                            <Button
+                                                                size="sm"
+                                                                onClick={handleAssignModule}
+                                                                disabled={isAssigningModule || !moduleAssignForm.module_id}
+                                                            >
+                                                                {isAssigningModule ? "Saving..." : "Assign module"}
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Lessons</p>
+                                            <div className="space-y-2">
+                                                {lessonAssignments.length > 0 ? (
+                                                    lessonAssignments.map((assignment) => (
+                                                        <Link
+                                                            key={assignment.id}
+                                                            to={assignment.lesson ? `/lessons/${assignment.lesson.id}` : "#"}
+                                                            className="flex items-center justify-between rounded-md border px-3 py-2 transition hover:border-primary hover:bg-primary/5"
+                                                        >
+                                                            <div className="space-y-0.5">
+                                                                <p className="text-sm font-semibold text-foreground">
+                                                                    {assignment.lesson ? assignment.lesson.title : `Lesson #${assignment.lesson_id}`}
+                                                                </p>
+                                                                <p className="text-xs text-muted-foreground">
+                                                                    Seq {assignment.lesson?.sequence_order ?? "—"}
+                                                                </p>
+                                                            </div>
+                                                            <Badge variant={assignment.is_required ? "secondary" : "outline"}>
+                                                                {assignment.is_required ? "Required" : "Optional"}
+                                                            </Badge>
+                                                        </Link>
+                                                    ))
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground">No lesson assignments.</p>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {!readOnly && student && (
+                                            <div className="space-y-3 rounded-md border border-dashed px-3 py-4">
+                                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Enroll to session</p>
+                                                <UiSelect
+                                                    value={sessionEnrollForm}
+                                                    onValueChange={(value) => setSessionEnrollForm(value)}
+                                                >
+                                                    <UiSelectTrigger id="session-enroll">
+                                                        <UiSelectValue placeholder="Select session" />
+                                                    </UiSelectTrigger>
+                                                    <UiSelectContent>
+                                                        {sessionEnrollOptions.map((option) => (
+                                                            <UiSelectItem key={option.id} value={String(option.id)}>
+                                                                {option.title} · {formatDate(option.starts_at)}
+                                                            </UiSelectItem>
+                                                        ))}
+                                                    </UiSelectContent>
+                                                </UiSelect>
+                                                {enrollMessage && <p className="text-xs text-green-600">{enrollMessage}</p>}
+                                                {enrollError && <p className="text-xs text-red-600">{enrollError}</p>}
+                                                <div className="flex justify-end">
+                                                    <Button
+                                                        size="sm"
+                                                        onClick={handleEnrollSession}
+                                                        disabled={isEnrolling || !sessionEnrollForm}
+                                                    >
+                                                        {isEnrolling ? "Enrolling..." : "Enroll student"}
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </CardContent>
+                                </Card>
                             </div>
                         </TabsContent>
                     </Tabs>

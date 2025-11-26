@@ -53,4 +53,53 @@ export type StudentProfile = {
     start_date?: string | null;
     case_manager_id?: number | null;
     teacher_id?: number | null;
+    path_assignments?: Array<StudentPathAssignment>;
+    module_assignments?: Array<StudentModuleAssignment>;
+    lesson_assignments?: Array<StudentLessonAssignment>;
+};
+
+export type StudentPathAssignment = {
+    id: number;
+    path_id: number;
+    is_required: boolean;
+    priority?: number | null;
+    status: string;
+    path?: {
+        id: number;
+        code: string;
+        title: string;
+    } | null;
+};
+
+export type StudentModuleAssignment = {
+    id: number;
+    module_id: number;
+    path_id?: number | null;
+    is_required: boolean;
+    priority?: number | null;
+    status: string;
+    module?: {
+        id: number;
+        code: string;
+        title: string;
+    } | null;
+};
+
+export type StudentLessonAssignment = {
+    id: number;
+    lesson_id: number;
+    module_id?: number | null;
+    is_required: boolean;
+    priority?: number | null;
+    status: string;
+    lesson?: {
+        id: number;
+        title: string;
+        sequence_order: number;
+    } | null;
+    module?: {
+        id: number;
+        code: string;
+        title: string;
+    } | null;
 };

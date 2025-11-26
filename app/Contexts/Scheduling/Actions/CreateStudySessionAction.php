@@ -55,6 +55,9 @@ class CreateStudySessionAction
 
         $studySession = StudySession::create([
             'teacher_id' => $teacher->getKey(),
+            'path_id' => $attributes['path_id'] ?? null,
+            'module_id' => $attributes['module_id'] ?? null,
+            'lesson_id' => $attributes['lesson_id'] ?? null,
             'title' => $attributes['title'],
             'description' => $attributes['description'] ?? null,
             'starts_at' => $startsAt,

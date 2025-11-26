@@ -55,6 +55,56 @@ class StudentResource extends JsonResource
                     ];
                 });
             }),
+            'path_assignments' => $this->whenLoaded('pathAssignments', function () {
+                return $this->pathAssignments->map(function ($assignment) {
+                    return [
+                        'id' => $assignment->id,
+                        'path_id' => $assignment->path_id,
+                        'is_required' => (bool) $assignment->is_required,
+                        'priority' => $assignment->priority,
+                        'status' => $assignment->status,
+                        'path' => $assignment->path ? [
+                            'id' => $assignment->path->id,
+                            'code' => $assignment->path->code,
+                            'title' => $assignment->path->title,
+                        ] : null,
+                    ];
+                });
+            }),
+            'module_assignments' => $this->whenLoaded('moduleAssignments', function () {
+                return $this->moduleAssignments->map(function ($assignment) {
+                    return [
+                        'id' => $assignment->id,
+                        'module_id' => $assignment->module_id,
+                        'path_id' => $assignment->path_id,
+                        'is_required' => (bool) $assignment->is_required,
+                        'priority' => $assignment->priority,
+                        'status' => $assignment->status,
+                        'module' => $assignment->module ? [
+                            'id' => $assignment->module->id,
+                            'code' => $assignment->module->code,
+                            'title' => $assignment->module->title,
+                        ] : null,
+                    ];
+                });
+            }),
+            'lesson_assignments' => $this->whenLoaded('lessonAssignments', function () {
+                return $this->lessonAssignments->map(function ($assignment) {
+                    return [
+                        'id' => $assignment->id,
+                        'lesson_id' => $assignment->lesson_id,
+                        'module_id' => $assignment->module_id,
+                        'is_required' => (bool) $assignment->is_required,
+                        'priority' => $assignment->priority,
+                        'status' => $assignment->status,
+                        'lesson' => $assignment->lesson ? [
+                            'id' => $assignment->lesson->id,
+                            'title' => $assignment->lesson->title,
+                            'sequence_order' => $assignment->lesson->sequence_order,
+                        ] : null,
+                    ];
+                });
+            }),
         ];
     }
 }

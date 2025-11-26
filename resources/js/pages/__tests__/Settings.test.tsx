@@ -94,8 +94,10 @@ describe("Settings page", () => {
         localStorage.clear();
     });
 
-    test("renders tabs and switches content", () => {
+    test("renders tabs and switches content", async () => {
         renderSettings();
+
+        await waitFor(() => expect(mockedSettingsApi.fetchTaxonomies).toHaveBeenCalled());
 
         expect(screen.getByRole("tab", {name: /General/i})).toBeInTheDocument();
         expect(screen.getByRole("tab", {name: /Profile/i})).toBeInTheDocument();
@@ -113,6 +115,7 @@ describe("Settings page", () => {
 
     test("saves profile changes to storage", async () => {
         renderSettings();
+        await waitFor(() => expect(mockedSettingsApi.fetchTaxonomies).toHaveBeenCalled());
 
         fireEvent.click(screen.getByRole("tab", {name: /Profile/i}));
 
@@ -133,6 +136,7 @@ describe("Settings page", () => {
 
     test("updates notification toggles", async () => {
         renderSettings();
+        await waitFor(() => expect(mockedSettingsApi.fetchTaxonomies).toHaveBeenCalled());
 
         const digestToggle = screen.getByLabelText(/Digest emails/);
         fireEvent.click(digestToggle);

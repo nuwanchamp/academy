@@ -4,10 +4,14 @@ namespace App\Contexts\StudentProfiles\Models;
 
 use App\Contexts\StudentProfiles\Database\Factories\StudentFactory;
 use App\Contexts\StudentProfiles\Enums\StudentStatus;
+use App\Contexts\LearningPaths\Models\StudentLessonAssignment;
+use App\Contexts\LearningPaths\Models\StudentModuleAssignment;
+use App\Contexts\LearningPaths\Models\StudentPathAssignment;
 use App\Contexts\UserManagement\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Student extends Model
 {
@@ -56,5 +60,20 @@ class Student extends Model
         return $this->belongsToMany(User::class, 'guardian_student', 'student_id', 'guardian_id')
             ->withPivot(['relationship', 'is_primary', 'access_level', 'notifications_opt_in'])
             ->withTimestamps();
+    }
+
+    public function pathAssignments(): HasMany
+    {
+        return $this->hasMany(StudentPathAssignment::class);
+    }
+
+    public function moduleAssignments(): HasMany
+    {
+        return $this->hasMany(StudentModuleAssignment::class);
+    }
+
+    public function lessonAssignments(): HasMany
+    {
+        return $this->hasMany(StudentLessonAssignment::class);
     }
 }
